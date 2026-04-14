@@ -25,27 +25,39 @@ from .zep_entity_reader import EntityNode, ZepEntityReader
 
 logger = get_logger('mirofish.simulation_config')
 
-# 中国作息时间配置（北京时间）
-CHINA_TIMEZONE_CONFIG = {
-    # 深夜时段（几乎无人活动）
-    "dead_hours": [0, 1, 2, 3, 4, 5],
-    # 早间时段（逐渐醒来）
-    "morning_hours": [6, 7, 8],
-    # 工作时段
-    "work_hours": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
-    # 晚间高峰（最活跃）
-    "peak_hours": [19, 20, 21, 22],
-    # 夜间时段（活跃度下降）
-    "night_hours": [23],
-    # 活跃度系数
+# Global commodity market hours configuration (UTC-based)
+# Commodity markets trade nearly 24 hours following Asia -> Europe -> Americas cycle.
+# Activity multipliers reflect the cascading liquidity pattern across time zones.
+#
+# UTC 01:00-08:00 = Asia session (SHFE, DCE, SGX, TOCOM, ASX)
+# UTC 06:00-09:00 = Middle East/India (DME, MCX, OPEC officials)
+# UTC 08:00-16:30 = Europe session (LME, ICE Brent, soft commodities)
+# UTC 13:30-21:00 = Americas session (CME/NYMEX/COMEX, CBOT, ICE US)
+# UTC 13:30-16:30 = London+NY overlap (PEAK liquidity for oil & metals)
+#
+COMMODITY_MARKET_TIMEZONE_CONFIG = {
+    # Low activity window: brief gap between US close and Asia open
+    "dead_hours": [22, 23, 0],
+    # Asia session (SHFE, DCE, SGX, TOCOM open)
+    "asia_hours": [1, 2, 3, 4, 5, 6, 7],
+    # Europe session (LME, ICE open; overlaps with late Asia)
+    "europe_hours": [8, 9, 10, 11, 12, 13],
+    # London-NY overlap (highest global commodity liquidity)
+    "peak_hours": [14, 15, 16],
+    # Americas session (CME/NYMEX dominant; USDA reports at 16:00 UTC)
+    "americas_hours": [17, 18, 19, 20, 21],
+    # Activity multipliers per session
     "activity_multipliers": {
-        "dead": 0.05,      # 凌晨几乎无人
-        "morning": 0.4,    # 早间逐渐活跃
-        "work": 0.7,       # 工作时段中等
-        "peak": 1.5,       # 晚间高峰
-        "night": 0.5       # 深夜下降
+        "dead": 0.15,       # Brief lull, but electronic markets still running
+        "asia": 0.6,        # Active: iron ore, copper, LNG, rubber, gold (Shanghai)
+        "europe": 0.8,      # Active: Brent, LME metals, soft commodities
+        "peak": 1.5,        # London+NY overlap — maximum liquidity and volatility
+        "americas": 1.0,    # Active: WTI, natural gas, grains, COMEX gold
     }
 }
+
+# Keep legacy name for backward compatibility
+CHINA_TIMEZONE_CONFIG = COMMODITY_MARKET_TIMEZONE_CONFIG
 
 
 @dataclass
@@ -93,21 +105,21 @@ class TimeSimulationConfig:
     agents_per_hour_min: int = 5
     agents_per_hour_max: int = 20
     
-    # 高峰时段（晚间19-22点，中国人最活跃的时间）
-    peak_hours: List[int] = field(default_factory=lambda: [19, 20, 21, 22])
+    # Peak hours: London-NY overlap (14:00-16:00 UTC) — highest commodity liquidity
+    peak_hours: List[int] = field(default_factory=lambda: [14, 15, 16])
     peak_activity_multiplier: float = 1.5
-    
-    # 低谷时段（凌晨0-5点，几乎无人活动）
-    off_peak_hours: List[int] = field(default_factory=lambda: [0, 1, 2, 3, 4, 5])
-    off_peak_activity_multiplier: float = 0.05  # 凌晨活跃度极低
-    
-    # 早间时段
-    morning_hours: List[int] = field(default_factory=lambda: [6, 7, 8])
-    morning_activity_multiplier: float = 0.4
-    
-    # 工作时段
-    work_hours: List[int] = field(default_factory=lambda: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18])
-    work_activity_multiplier: float = 0.7
+
+    # Low activity: brief gap between US close and Asia open (22:00-00:00 UTC)
+    off_peak_hours: List[int] = field(default_factory=lambda: [22, 23, 0])
+    off_peak_activity_multiplier: float = 0.15  # Brief lull, electronic markets still active
+
+    # Asia session (SHFE, DCE, SGX, TOCOM)
+    morning_hours: List[int] = field(default_factory=lambda: [1, 2, 3, 4, 5, 6, 7])
+    morning_activity_multiplier: float = 0.6
+
+    # Europe session (LME, ICE Brent) + Americas session (CME/NYMEX)
+    work_hours: List[int] = field(default_factory=lambda: [8, 9, 10, 11, 12, 13, 17, 18, 19, 20, 21])
+    work_activity_multiplier: float = 0.85
 
 
 @dataclass

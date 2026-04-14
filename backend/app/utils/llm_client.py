@@ -1,6 +1,16 @@
 """
 LLM客户端封装
-统一使用OpenAI格式调用
+统一使用OpenAI SDK格式调用
+
+Supported providers (any OpenAI-compatible API):
+  - Anthropic Claude: base_url="https://api.anthropic.com/v1/"
+  - OpenAI:           base_url="https://api.openai.com/v1"
+  - Google Gemini:    base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
+  - Moonshot/Kimi:    base_url="https://api.moonshot.cn/v1"
+  - Alibaba Qwen:     base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"
+  - DeepSeek:         base_url="https://api.deepseek.com/v1"
+
+Configure via .env: LLM_API_KEY, LLM_BASE_URL, LLM_MODEL_NAME
 """
 
 import json
