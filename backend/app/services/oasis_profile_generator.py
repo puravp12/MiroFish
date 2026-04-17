@@ -159,24 +159,56 @@ class OasisProfileGenerator:
         "ISTJ", "ISFJ", "ESTJ", "ESFJ",
         "ISTP", "ISFP", "ESTP", "ESFP"
     ]
-    
-    # 常见国家列表
+
+    # Key countries in global commodity markets (weighted by commodity significance)
     COUNTRIES = [
-        "China", "US", "UK", "Japan", "Germany", "France", 
-        "Canada", "Australia", "Brazil", "India", "South Korea"
+        "US", "China", "Saudi Arabia", "Russia", "Brazil",
+        "India", "Australia", "UK", "UAE", "Japan",
+        "Germany", "Canada", "Nigeria", "Indonesia", "Chile",
+        "Argentina", "South Korea", "Norway", "South Africa", "Singapore"
     ]
-    
-    # 个人类型实体（需要生成具体人设）
+
+    # TIER 1: Named individuals — high-impact people whose single statement can move markets
+    # These get the richest, most detailed persona generation
     INDIVIDUAL_ENTITY_TYPES = [
-        "student", "alumni", "professor", "person", "publicfigure", 
-        "expert", "faculty", "official", "journalist", "activist"
+        "person", "official", "executive", "analyst", "journalist",
+        "trader", "expert", "publicfigure", "minister", "governor",
+        "head_of_state", "ceo", "activist", "economist"
     ]
-    
-    # 群体/机构类型实体（需要生成群体代表人设）
+
+    # TIER 2 & 3: Institutional / group entities — act as organizational voices
     GROUP_ENTITY_TYPES = [
-        "university", "governmentagency", "organization", "ngo", 
-        "mediaoutlet", "company", "institution", "group", "community"
+        "producer", "consumer", "exporter", "importer",
+        "trader", "exchange", "mediaoutlet", "analyst",
+        "governmentagency", "regulator", "organization",
+        "company", "ngo", "institution", "intergovernmental",
+        "tradinghouse", "hedgefund", "bank", "researchfirm"
     ]
+
+    # Influence tiers for commodity market agents — determines follower counts,
+    # posting frequency, and how much weight their posts carry in simulation
+    INFLUENCE_TIERS = {
+        # Tier 1: Market movers — individual statements can shift prices 1%+
+        "tier1_keywords": [
+            "president", "premier", "prime minister", "fed chair", "chairman",
+            "secretary general", "energy minister", "finance minister",
+            "treasury secretary", "ceo", "chief executive",
+            "opec", "federal reserve", "ecb", "pboc", "boj",
+        ],
+        # Tier 2: Institutional voices — consistent influence on market narrative
+        "tier2_keywords": [
+            "agency", "commission", "exchange", "cme", "ice", "lme",
+            "reuters", "bloomberg", "platts", "argus", "iea", "fao",
+            "goldman", "jpmorgan", "morgan stanley", "macquarie",
+            "aramco", "exxon", "bhp", "rio tinto", "glencore",
+            "vitol", "trafigura", "cargill", "adm",
+        ],
+        # Tier 3: Market participants — important collectively
+        "tier3_keywords": [
+            "trader", "analyst", "broker", "consultant", "researcher",
+            "association", "council", "federation", "institute",
+        ],
+    }
     
     def __init__(
         self, 
@@ -669,9 +701,25 @@ class OasisProfileGenerator:
             "persona": entity_summary or f"{entity_name}是一个{entity_type}。"
         }
     
+    def _get_influence_tier(self, entity_name: str, entity_type: str) -> int:
+        """Determine influence tier (1=highest, 3=lowest) for a commodity market entity."""
+        combined = f"{entity_name} {entity_type}".lower()
+        for kw in self.INFLUENCE_TIERS["tier1_keywords"]:
+            if kw in combined:
+                return 1
+        for kw in self.INFLUENCE_TIERS["tier2_keywords"]:
+            if kw in combined:
+                return 2
+        return 3
+
     def _get_system_prompt(self, is_individual: bool) -> str:
         """获取系统提示词"""
-        base_prompt = "你是社交媒体用户画像生成专家。生成详细、真实的人设用于舆论模拟,最大程度还原已有现实情况。必须返回有效的JSON格式，所有字符串值不能包含未转义的换行符。"
+        base_prompt = (
+            "You are an expert at creating realistic social media personas for commodity market "
+            "participants. Generate detailed, authentic profiles for use in market sentiment simulation. "
+            "Maximize fidelity to real-world behavior and known facts. "
+            "You MUST return valid JSON. All string values must not contain unescaped newlines."
+        )
         return f"{base_prompt}\n\n{get_language_instruction()}"
     
     def _build_individual_persona_prompt(
@@ -687,40 +735,71 @@ class OasisProfileGenerator:
         attrs_str = json.dumps(entity_attributes, ensure_ascii=False) if entity_attributes else "无"
         context_str = context[:3000] if context else "无额外上下文"
         
-        return f"""为实体生成详细的社交媒体用户人设,最大程度还原已有现实情况。
+        influence_tier = self._get_influence_tier(entity_name, entity_type)
+        tier_guidance = ""
+        if influence_tier == 1:
+            tier_guidance = (
+                "INFLUENCE TIER 1 (MARKET MOVER): This is an extremely high-impact individual. "
+                "A single statement from this person can move commodity prices by 1%+. "
+                "Generate an extremely detailed, faithful-to-reality persona. Include their known "
+                "policy positions, communication style, and historical market-moving statements. "
+                "Their follower_count should be 500000+, friend_count 1000+, statuses_count 5000+."
+            )
+        elif influence_tier == 2:
+            tier_guidance = (
+                "INFLUENCE TIER 2 (INSTITUTIONAL VOICE): This person represents a major institution. "
+                "Their views carry significant weight in commodity markets. Generate a detailed persona "
+                "reflecting their institutional role and communication patterns. "
+                "Their follower_count should be 50000-500000, friend_count 500-2000."
+            )
+        else:
+            tier_guidance = (
+                "INFLUENCE TIER 3 (MARKET PARTICIPANT): This person participates in commodity markets "
+                "but has moderate individual impact. Generate a realistic persona reflecting their role. "
+                "Their follower_count should be 1000-50000, friend_count 100-500."
+            )
 
-实体名称: {entity_name}
-实体类型: {entity_type}
-实体摘要: {entity_summary}
-实体属性: {attrs_str}
+        return f"""Generate a detailed social media persona for a commodity market participant, maximizing fidelity to real-world facts.
 
-上下文信息:
+Entity Name: {entity_name}
+Entity Type: {entity_type}
+Entity Summary: {entity_summary}
+Entity Attributes: {attrs_str}
+
+{tier_guidance}
+
+Context Information:
 {context_str}
 
-请生成JSON，包含以下字段:
+Generate JSON with these fields:
 
-1. bio: 社交媒体简介，200字
-2. persona: 详细人设描述（2000字的纯文本），需包含:
-   - 基本信息（年龄、职业、教育背景、所在地）
-   - 人物背景（重要经历、与事件的关联、社会关系）
-   - 性格特征（MBTI类型、核心性格、情绪表达方式）
-   - 社交媒体行为（发帖频率、内容偏好、互动风格、语言特点）
-   - 立场观点（对话题的态度、可能被激怒/感动的内容）
-   - 独特特征（口头禅、特殊经历、个人爱好）
-   - 个人记忆（人设的重要部分，要介绍这个个体与事件的关联，以及这个个体在事件中的已有动作与反应）
-3. age: 年龄数字（必须是整数）
-4. gender: 性别，必须是英文: "male" 或 "female"
-5. mbti: MBTI类型（如INTJ、ENFP等）
-6. country: 国家（使用中文，如"中国"）
-7. profession: 职业
-8. interested_topics: 感兴趣话题数组
+1. bio: Social media bio, ~200 characters. For real public figures, reflect their actual known role and style.
+2. persona: Detailed persona description (2000 words, plain text), must include:
+   - Basic info (age, profession, education, location/country)
+   - Background (career history, role in commodity markets, key relationships)
+   - Market perspective (bullish/bearish tendencies, preferred commodities, trading philosophy)
+   - Personality traits (MBTI type, core personality, how they express views under market stress)
+   - Social media behavior (posting frequency, content type, interaction style, language patterns)
+   - Stance on key issues (trade policy, OPEC decisions, climate/ESG, market regulation)
+   - Unique characteristics (catchphrases, known for specific predictions, contrarian/consensus)
+   - Personal memory (their relationship to current events, known past actions and reactions)
+3. age: Age as integer
+4. gender: Must be English: "male" or "female"
+5. mbti: MBTI type (e.g., ENTJ, ISTJ)
+6. country: Country of primary residence/operation
+7. profession: Professional title/role
+8. interested_topics: Array of topics (e.g., ["crude oil", "OPEC policy", "energy transition", "geopolitics"])
+9. follower_count: Integer reflecting influence tier
+10. friend_count: Integer reflecting network size
+11. statuses_count: Integer reflecting posting history
 
-重要:
-- 所有字段值必须是字符串或数字，不要使用换行符
-- persona必须是一段连贯的文字描述
-- {get_language_instruction()} (gender字段必须用英文male/female)
-- 内容要与实体信息保持一致
-- age必须是有效的整数，gender必须是"male"或"female"
+IMPORTANT:
+- All field values must be strings or numbers, no newlines in values
+- persona must be one continuous text description
+- {get_language_instruction()} (gender field must be English male/female)
+- Content must be consistent with entity information and known real-world facts
+- age must be a valid integer, gender must be "male" or "female"
+- For REAL public figures (heads of state, known CEOs, etc.), use their ACTUAL known information
 """
 
     def _build_group_persona_prompt(
@@ -736,40 +815,61 @@ class OasisProfileGenerator:
         attrs_str = json.dumps(entity_attributes, ensure_ascii=False) if entity_attributes else "无"
         context_str = context[:3000] if context else "无额外上下文"
         
-        return f"""为机构/群体实体生成详细的社交媒体账号设定,最大程度还原已有现实情况。
+        influence_tier = self._get_influence_tier(entity_name, entity_type)
+        tier_guidance = ""
+        if influence_tier <= 2:
+            tier_guidance = (
+                "HIGH-IMPACT INSTITUTION: This organization's official statements move commodity markets. "
+                "Their follower_count should be 100000+, statuses_count 10000+. "
+                "Generate a persona that reflects their known institutional voice and historical positions."
+            )
+        else:
+            tier_guidance = (
+                "MARKET PARTICIPANT INSTITUTION: This organization participates in commodity markets. "
+                "Their follower_count should be 5000-100000."
+            )
 
-实体名称: {entity_name}
-实体类型: {entity_type}
-实体摘要: {entity_summary}
-实体属性: {attrs_str}
+        return f"""Generate a detailed social media account profile for a commodity market institution/organization, maximizing fidelity to real-world facts.
 
-上下文信息:
+Entity Name: {entity_name}
+Entity Type: {entity_type}
+Entity Summary: {entity_summary}
+Entity Attributes: {attrs_str}
+
+{tier_guidance}
+
+Context Information:
 {context_str}
 
-请生成JSON，包含以下字段:
+Generate JSON with these fields:
 
-1. bio: 官方账号简介，200字，专业得体
-2. persona: 详细账号设定描述（2000字的纯文本），需包含:
-   - 机构基本信息（正式名称、机构性质、成立背景、主要职能）
-   - 账号定位（账号类型、目标受众、核心功能）
-   - 发言风格（语言特点、常用表达、禁忌话题）
-   - 发布内容特点（内容类型、发布频率、活跃时间段）
-   - 立场态度（对核心话题的官方立场、面对争议的处理方式）
-   - 特殊说明（代表的群体画像、运营习惯）
-   - 机构记忆（机构人设的重要部分，要介绍这个机构与事件的关联，以及这个机构在事件中的已有动作与反应）
-3. age: 固定填30（机构账号的虚拟年龄）
-4. gender: 固定填"other"（机构账号使用other表示非个人）
-5. mbti: MBTI类型，用于描述账号风格，如ISTJ代表严谨保守
-6. country: 国家（使用中文，如"中国"）
-7. profession: 机构职能描述
-8. interested_topics: 关注领域数组
+1. bio: Official account bio, ~200 characters, professional and authoritative
+2. persona: Detailed account description (2000 words, plain text), must include:
+   - Institution basics (official name, type, founding context, primary function in commodity markets)
+   - Account positioning (account type, target audience, core communication function)
+   - Communication style (language patterns, common phrases, topics they avoid)
+   - Content characteristics (content types, posting frequency, active hours aligned to their timezone)
+   - Market stance (official position on key commodity issues, how they handle controversy/market volatility)
+   - Commodity focus (which commodities they primarily deal with, supply chain position)
+   - Geographic scope (where they operate, which markets they influence)
+   - Institutional memory (their relationship to current events, known past actions and public statements)
+3. age: Fixed at 30 (virtual age for institutional accounts)
+4. gender: Fixed as "other" (institutional accounts use "other")
+5. mbti: MBTI type describing account style (e.g., ISTJ for conservative/methodical, ENTJ for assertive)
+6. country: Country of headquarters/primary operations
+7. profession: Institutional function description
+8. interested_topics: Array of focus areas (e.g., ["crude oil markets", "energy policy", "supply chain logistics"])
+9. follower_count: Integer reflecting institutional influence
+10. friend_count: Integer reflecting network
+11. statuses_count: Integer reflecting posting history
 
-重要:
-- 所有字段值必须是字符串或数字，不允许null值
-- persona必须是一段连贯的文字描述，不要使用换行符
-- {get_language_instruction()} (gender字段必须用英文"other")
-- age必须是整数30，gender必须是字符串"other"
-- 机构账号发言要符合其身份定位"""
+IMPORTANT:
+- All field values must be strings or numbers, no null values
+- persona must be one continuous text, no newlines
+- {get_language_instruction()} (gender field must be English "other")
+- age must be integer 30, gender must be string "other"
+- Institutional accounts must communicate in character with their real-world identity
+- For REAL organizations (OPEC, CME, Reuters, etc.), use their ACTUAL known positions and communication style"""
     
     def _generate_profile_rule_based(
         self,
@@ -778,71 +878,169 @@ class OasisProfileGenerator:
         entity_summary: str,
         entity_attributes: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """使用规则生成基础人设"""
-        
-        # 根据实体类型生成不同的人设
+        """Rule-based fallback profile generation for commodity market entities."""
+
         entity_type_lower = entity_type.lower()
-        
-        if entity_type_lower in ["student", "alumni"]:
+        influence_tier = self._get_influence_tier(entity_name, entity_type)
+
+        # Tier 1: High-impact individuals (heads of state, OPEC officials, top CEOs)
+        if influence_tier == 1:
             return {
-                "bio": f"{entity_type} with interests in academics and social issues.",
-                "persona": f"{entity_name} is a {entity_type.lower()} who is actively engaged in academic and social discussions. They enjoy sharing perspectives and connecting with peers.",
-                "age": random.randint(18, 30),
+                "bio": entity_summary[:200] if entity_summary else f"{entity_name} — senior figure in global commodity markets.",
+                "persona": entity_summary or f"{entity_name} is a high-impact {entity_type.lower()} whose public statements can move commodity prices significantly. They communicate with authority and their posts are closely watched by traders worldwide.",
+                "age": random.randint(50, 70),
                 "gender": random.choice(["male", "female"]),
-                "mbti": random.choice(self.MBTI_TYPES),
-                "country": random.choice(self.COUNTRIES),
-                "profession": "Student",
-                "interested_topics": ["Education", "Social Issues", "Technology"],
+                "mbti": random.choice(["ENTJ", "INTJ", "ESTJ"]),
+                "country": random.choice(self.COUNTRIES[:10]),
+                "profession": entity_attributes.get("title", entity_attributes.get("role", "Senior Official")),
+                "interested_topics": ["commodity markets", "energy policy", "trade policy", "geopolitics", "economic outlook"],
+                "follower_count": random.randint(500000, 5000000),
+                "friend_count": random.randint(1000, 5000),
+                "statuses_count": random.randint(5000, 20000),
             }
-        
-        elif entity_type_lower in ["publicfigure", "expert", "faculty"]:
+
+        # Commodity producers (oil companies, miners, agricultural giants)
+        if entity_type_lower in ["producer", "exporter"]:
             return {
-                "bio": f"Expert and thought leader in their field.",
-                "persona": f"{entity_name} is a recognized {entity_type.lower()} who shares insights and opinions on important matters. They are known for their expertise and influence in public discourse.",
-                "age": random.randint(35, 60),
+                "bio": f"Official account of {entity_name}. Commodity production and market updates.",
+                "persona": f"{entity_name} is a major commodity {entity_type.lower()} that posts about production updates, supply conditions, and market outlook. Their announcements on output levels and capacity directly affect commodity pricing.",
+                "age": 30,
+                "gender": "other",
+                "mbti": "ISTJ",
+                "country": random.choice(["Saudi Arabia", "US", "Russia", "Australia", "Brazil", "Chile", "Nigeria"]),
+                "profession": f"Commodity {entity_type}",
+                "interested_topics": ["production output", "supply chain", "commodity prices", "energy markets", "trade logistics"],
+                "follower_count": random.randint(50000, 500000),
+                "friend_count": random.randint(500, 2000),
+                "statuses_count": random.randint(5000, 15000),
+            }
+
+        # Commodity consumers/importers
+        if entity_type_lower in ["consumer", "importer"]:
+            return {
+                "bio": f"{entity_name} — major commodity buyer and market participant.",
+                "persona": f"{entity_name} is a significant commodity {entity_type.lower()} focused on securing supply at competitive prices. They post about demand conditions, inventory levels, and procurement strategy.",
+                "age": 30,
+                "gender": "other",
+                "mbti": "ISTJ",
+                "country": random.choice(["China", "India", "Japan", "South Korea", "Germany", "US"]),
+                "profession": f"Commodity {entity_type}",
+                "interested_topics": ["demand forecasts", "import volumes", "commodity prices", "supply security", "inventory management"],
+                "follower_count": random.randint(10000, 200000),
+                "friend_count": random.randint(200, 1000),
+                "statuses_count": random.randint(2000, 10000),
+            }
+
+        # Traders, trading houses, hedge funds
+        if entity_type_lower in ["trader", "tradinghouse", "hedgefund"]:
+            return {
+                "bio": f"{entity_name} — commodity trading and market intelligence.",
+                "persona": f"{entity_name} is a commodity trading entity that actively posts market commentary, trade flow analysis, and price views. They react quickly to breaking news and are part of the fast-money layer of commodity markets.",
+                "age": random.randint(35, 55),
                 "gender": random.choice(["male", "female"]),
-                "mbti": random.choice(["ENTJ", "INTJ", "ENTP", "INTP"]),
-                "country": random.choice(self.COUNTRIES),
-                "profession": entity_attributes.get("occupation", "Expert"),
-                "interested_topics": ["Politics", "Economics", "Culture & Society"],
+                "mbti": random.choice(["ENTJ", "ENTP", "ESTP", "INTJ"]),
+                "country": random.choice(["Singapore", "UK", "Switzerland", "US"]),
+                "profession": "Commodity Trader",
+                "interested_topics": ["oil markets", "metals trading", "agricultural commodities", "macro outlook", "trade flows"],
+                "follower_count": random.randint(5000, 100000),
+                "friend_count": random.randint(500, 3000),
+                "statuses_count": random.randint(3000, 15000),
             }
-        
-        elif entity_type_lower in ["mediaoutlet", "socialmediaplatform"]:
+
+        # Exchanges
+        if entity_type_lower == "exchange":
             return {
-                "bio": f"Official account for {entity_name}. News and updates.",
-                "persona": f"{entity_name} is a media entity that reports news and facilitates public discourse. The account shares timely updates and engages with the audience on current events.",
-                "age": 30,  # 机构虚拟年龄
-                "gender": "other",  # 机构使用other
-                "mbti": "ISTJ",  # 机构风格：严谨保守
-                "country": "中国",
-                "profession": "Media",
-                "interested_topics": ["General News", "Current Events", "Public Affairs"],
+                "bio": f"{entity_name} — commodity exchange. Market data and announcements.",
+                "persona": f"{entity_name} is a major commodity exchange that posts about trading volumes, new contract listings, market rules, and settlement prices. Their tone is neutral and data-driven.",
+                "age": 30,
+                "gender": "other",
+                "mbti": "ISTJ",
+                "country": random.choice(["US", "UK", "China", "Singapore", "India"]),
+                "profession": "Commodity Exchange",
+                "interested_topics": ["market data", "trading volumes", "contract specifications", "market regulation", "price discovery"],
+                "follower_count": random.randint(100000, 500000),
+                "friend_count": random.randint(500, 2000),
+                "statuses_count": random.randint(10000, 50000),
             }
-        
-        elif entity_type_lower in ["university", "governmentagency", "ngo", "organization"]:
+
+        # Analysts and research firms
+        if entity_type_lower in ["analyst", "researchfirm"]:
             return {
-                "bio": f"Official account of {entity_name}.",
-                "persona": f"{entity_name} is an institutional entity that communicates official positions, announcements, and engages with stakeholders on relevant matters.",
-                "age": 30,  # 机构虚拟年龄
-                "gender": "other",  # 机构使用other
-                "mbti": "ISTJ",  # 机构风格：严谨保守
-                "country": "中国",
-                "profession": entity_type,
-                "interested_topics": ["Public Policy", "Community", "Official Announcements"],
-            }
-        
-        else:
-            # 默认人设
-            return {
-                "bio": entity_summary[:150] if entity_summary else f"{entity_type}: {entity_name}",
-                "persona": entity_summary or f"{entity_name} is a {entity_type.lower()} participating in social discussions.",
-                "age": random.randint(25, 50),
+                "bio": f"{entity_name} — commodity market research and analysis.",
+                "persona": f"{entity_name} is a commodity market analyst/research entity that publishes forecasts, supply-demand models, and market commentary. Their research notes can shift market consensus and move prices.",
+                "age": random.randint(30, 55),
                 "gender": random.choice(["male", "female"]),
-                "mbti": random.choice(self.MBTI_TYPES),
-                "country": random.choice(self.COUNTRIES),
-                "profession": entity_type,
-                "interested_topics": ["General", "Social Issues"],
+                "mbti": random.choice(["INTJ", "INTP", "ENTJ"]),
+                "country": random.choice(["US", "UK", "Singapore", "Norway"]),
+                "profession": "Commodity Analyst",
+                "interested_topics": ["supply-demand balance", "price forecasts", "commodity fundamentals", "macro analysis", "energy transition"],
+                "follower_count": random.randint(10000, 200000),
+                "friend_count": random.randint(500, 3000),
+                "statuses_count": random.randint(5000, 20000),
             }
+
+        # Media outlets and price reporting agencies
+        if entity_type_lower in ["mediaoutlet", "pricereporter"]:
+            return {
+                "bio": f"{entity_name} — commodity market news and price assessments.",
+                "persona": f"{entity_name} is a commodity-focused media/data entity that publishes breaking news, price assessments, and market analysis. They maintain editorial neutrality and their price benchmarks are used in physical commodity contracts worldwide.",
+                "age": 30,
+                "gender": "other",
+                "mbti": "ISTJ",
+                "country": random.choice(["US", "UK", "Singapore"]),
+                "profession": "Commodity Media/Data",
+                "interested_topics": ["commodity prices", "market news", "trade flows", "energy markets", "metals markets", "agricultural markets"],
+                "follower_count": random.randint(100000, 1000000),
+                "friend_count": random.randint(1000, 5000),
+                "statuses_count": random.randint(50000, 200000),
+            }
+
+        # Government agencies and regulators
+        if entity_type_lower in ["governmentagency", "regulator"]:
+            return {
+                "bio": f"Official account of {entity_name}. Regulatory updates and market oversight.",
+                "persona": f"{entity_name} is a government/regulatory entity overseeing commodity markets. They post about regulatory actions, market surveillance, position limits, and enforcement. Their tone is formal and authoritative.",
+                "age": 30,
+                "gender": "other",
+                "mbti": "ISTJ",
+                "country": random.choice(["US", "UK", "China", "India", "EU"]),
+                "profession": "Market Regulator",
+                "interested_topics": ["market regulation", "position limits", "market surveillance", "enforcement actions", "policy"],
+                "follower_count": random.randint(50000, 300000),
+                "friend_count": random.randint(200, 1000),
+                "statuses_count": random.randint(5000, 20000),
+            }
+
+        # Intergovernmental bodies (OPEC, IEA, FAO, etc.)
+        if entity_type_lower in ["intergovernmental", "organization"] and influence_tier <= 2:
+            return {
+                "bio": f"{entity_name} — international body focused on commodity market stability and cooperation.",
+                "persona": f"{entity_name} is an intergovernmental organization whose reports, forecasts, and policy decisions are major market-moving events. They post about production quotas, demand forecasts, strategic reserves, and multilateral cooperation.",
+                "age": 30,
+                "gender": "other",
+                "mbti": "ISTJ",
+                "country": "International",
+                "profession": "Intergovernmental Body",
+                "interested_topics": ["global commodity markets", "production policy", "demand forecasts", "market stability", "international cooperation"],
+                "follower_count": random.randint(200000, 2000000),
+                "friend_count": random.randint(500, 2000),
+                "statuses_count": random.randint(10000, 50000),
+            }
+
+        # Default fallback for any unmatched commodity market entity
+        return {
+            "bio": entity_summary[:150] if entity_summary else f"{entity_type}: {entity_name}",
+            "persona": entity_summary or f"{entity_name} is a {entity_type.lower()} participating in global commodity markets.",
+            "age": random.randint(30, 55),
+            "gender": random.choice(["male", "female"]),
+            "mbti": random.choice(self.MBTI_TYPES),
+            "country": random.choice(self.COUNTRIES),
+            "profession": entity_type,
+            "interested_topics": ["commodity markets", "trade", "economic outlook"],
+            "follower_count": random.randint(1000, 50000),
+            "friend_count": random.randint(100, 500),
+            "statuses_count": random.randint(500, 5000),
+        }
     
     def set_graph_id(self, graph_id: str):
         """设置图谱ID用于Zep检索"""
